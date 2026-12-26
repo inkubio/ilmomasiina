@@ -1,18 +1,16 @@
 name: Build & deploy
-# Build Docker image and NPM packages, push to GitHub Packages and NPM, and deploy to Azure App Service.
+# Build Docker image and push to Azure Container Registry. NPM publishing and App Service deployment only run on tags.
 # npm trusted publishing is tied to this file's name; don't rename it blindly.
 
 env:
   # Change this to upload the built image to your own organization.
-  docker_tag: "ghcr.io/inkubio/ilmomasiina"
+  docker_tag: "inkubio.azurecr.io/ilmomasiina"
   # Looking for branding settings here? Ilmomasiina 3.0 and later can be customized at runtime, without rebuilding!
   # See installation.md and please avoid forking the repo just to change colors, images and texts.
 
 on:
   push:
-    tags: ["v*"]
-    # If you want to build on a branch instead of tags, use the following instead (with your own branch name):
-    # branches: [dev]
+    branches: [dev]
     # You'll likely also want to disable lint-test.yml running on the branch in that case, as it's redundant.
 
 # Queue builds for the same branch/tag. The deploy job separately queues all deploys.
@@ -53,17 +51,11 @@ jobs:
           exit $errors
 
   docker:
-    name: Push Docker image to GitHub Packages
-    # If you want to build on a branch instead of tags, remove packagejson from below (since there isn't a tag to check against).
-    needs: [lint, packagejson]
+    name: Push Docker image to Azure Container Registry
+    needs: [lint]
     runs-on: ubuntu-latest
-    permissions:
-      packages: write
-      contents: read
     # Change this to your repo name to build automatically on your fork.
-    if: github.repository == 'Inkubio/ilmomasiina' && github.ref_type == 'tag'
-    # If you want to build on a branch instead of tags, use the following instead (with your own branch name):
-    # if: github.repository == 'Inkubio/ilmomasiina' && github.ref == 'refs/heads/dev'
+    if: github.repository == 'Inkubio/ilmomasiina' && github.ref == 'refs/heads/dev'
     steps:
       - name: Check out the repo
         uses: actions/checkout@v7.0.1
@@ -71,12 +63,12 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.1
 
-      - name: Login to GHCR
+      - name: Login to Azure Container Registry
         uses: docker/login-action@v4.8.0
         with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: inkubio.azurecr.io
+          username: inkubio
+          password: ${{ secrets.ACR_PASSWORD }}
 
       - name: Generate Docker metadata
         id: meta
@@ -84,17 +76,14 @@ jobs:
         with:
           images: ${{ env.docker_tag }}
           tags: |
-            type=semver,pattern={{version}},enable=${{ github.ref_type == 'tag' }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ github.ref_type == 'tag' }}
-            type=semver,pattern={{major}},enable=${{ github.ref_type == 'tag' }}
-            type=ref,event=branch,enable=${{ github.ref_type == 'branch' }}
-            type=sha
+            type=raw,value=2026
+            type=sha,format=long,prefix=
 
       - name: Get version tag
         id: get-version
         run: echo "version=$(git describe --always --tags)" >> "$GITHUB_OUTPUT"
 
-      - name: Push to GitHub Packages
+      - name: Push to Azure Container Registry
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
